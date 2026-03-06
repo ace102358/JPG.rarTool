@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>金昇工作室 - 圖片壓縮工具</title>
+    <style>
+        body { font-family: -apple-system, system-ui, sans-serif; background: #1a1a1a; color: #eee; max-width: 900px; margin: 0 auto; padding: 20px; }
+        .container { background: #2d2d2d; padding: 30px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        h2 { color: #bb86fc; text-align: center; margin-bottom: 5px; }
+        p.subtitle { text-align: center; color: #aaa; margin-bottom: 25px; }
+        #drop-area { border: 3px dashed #bb86fc; border-radius: 15px; padding: 50px; text-align: center; cursor: pointer; transition: 0.3s; background: rgba(187, 134, 252, 0.05); }
+        #drop-area:hover { background: rgba(187, 134, 252, 0.15); border-color: #cf9eff; }
+        #result-list { margin-top: 30px; display: grid; grid-template-columns: 1fr; gap: 15px; }
+        .file-item { background: #3d3d3d; padding: 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; border: 1px solid rgba(255,255,255,0.1); }
+        .info-group { display: flex; flex-direction: column; gap: 4px; }
+        .size-tag { font-size: 13px; color: #bb86fc; font-weight: bold; }
+        .stats { font-size: 13px; color: #aaa; }
+        .download-btn { background: linear-gradient(135deg, #cf9eff, #7b4dff); color: #000; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-weight: bold; text-decoration: none; transition: 0.2s; }
+        .download-btn:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(123,77,255,0.4); }
+        .processing { color: #ffb74d; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🛠 圖片壓縮工具</h2>
+    <p class="subtitle">自動優化至 9.9MB 以內 ｜ 8591專用</p>
+    
+    <div id="drop-area">
+        <p style="font-size: 18px; font-weight: bold;">點擊選取 或 拖拽圖片到這裡</p>
+        <p style="font-size: 14px; opacity: 0.7;">支援 JPG, PNG, WebP</p>
+        <input type="file" id="file-input" multiple accept="image/*" style="display: none;">
+    </div>
+
+    <div id="result-list"></div>
+</div>
+
+<script>
+    const dropArea = document.getElementById('drop-area');
+    const fileInput = document.getElementById('file-input');
+    const resultList = document.getElementById('result-list');
+    const MAX_MB = 9.9; // 設定門檻
+
+    dropArea.onclick = () => fileInput.click();
+    fileInput.onchange = (e) => handleFiles(e.target.files);
+
+    function handleFiles(files) {
+        // 不清空列表，方便多次上傳對比
+        [...files].forEach(file => {
+            if (!file.type.startsWith('image/')) return;
+            const itemKey = 'item-' + Math.random().toString(36).substr(2, 9);
+            createPlaceholder(file.name, itemKey);
+            processImage(file, itemKey);
+        });
+    }
+
+    function createPlaceholder(name, key) {
+        const div = document.createElement('div');
+        div.className = 'file-item';
+        div.id = key;
+        div.innerHTML = `
+            <div class="info-group">
+                <strong>${name}</strong>
+                <span class="processing">⏳ 正在智能壓縮中...</span>
+            </div>
+        `;
+        resultList.prepend(div);
+    }
+
+    async function processImage(file, key) {
+        const img = await loadImage(file);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+
+        let quality = 1.0;
+        let dataUrl = "";
+        let finalSizeMB = 0;
+
+        // 遞迴嘗試找到低於 MAX_MB 的品質 (最小品質 0.1)
+        while (quality > 0.1) {
+            dataUrl = canvas.toDataURL('image/jpeg', quality);
+            // DataURL size to MB calculation
+            finalSizeMB = (dataUrl.length * (3/4)) / (1024 * 1024);
+            
+            if (finalSizeMB <= MAX_MB) break;
+            quality -= 0.1; // 每次品質下調 10%
+        }
+
+        const originalSizeMB = (file.size / (1024 * 1024)).toFixed(2);
+        const saving = (100 - (finalSizeMB / originalSizeMB * 100)).toFixed(1);
+        
+        updateUIItem(key, dataUrl, originalSizeMB, finalSizeMB.toFixed(2), saving, file.name);
+    }
+
+    function loadImage(file) {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = (e) => {
+                const img = new Image();
+                img.src = e.target.result;
+                img.onload = () => resolve(img);
+            };
+        });
+    }
+
+    function updateUIItem(key, url, oldMB, newMB, saving, name) {
+        const div = document.getElementById(key);
+        div.innerHTML = `
+            <div class="info-group">
+                <strong>${name}</strong>
+                <span class="size-tag">壓縮後：${newMB} MB</span>
+                <span class="stats">原始大小：${oldMB} MB (減少 ${saving}%)</span>
+            </div>
+            <a href="${url}" download="GoldSun_Compressed_${name}" class="download-btn">下載</a>
+        `;
+    }
+
+    // 拖拽支援
+    dropArea.addEventListener('dragover', (e) => { e.preventDefault(); dropArea.style.borderColor = '#cf9eff'; });
+    dropArea.addEventListener('dragleave', () => { dropArea.style.borderColor = '#bb86fc'; });
+    dropArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropArea.style.borderColor = '#bb86fc';
+        handleFiles(e.dataTransfer.files);
+    });
+</script>
+
+</body>
+</html>
